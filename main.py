@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""news-image-20261205: sum up 5 December 2026 world news in one image.
+"""news-image-20261205 v2: sum up 5 December 2026 world news in one image.
+
+Reworked as an international newspaper front page (BBC / CNN / Al Jazeera
+style): white paper, centred masthead with date line, red BREAKING banner,
+photo-led hero with chart and stat column, a 2x2 story grid with hairline
+rules and photo captions, black ticker at the foot.
 
 Stdlib only (math, os, struct, sys, tempfile, zlib). Deterministic: two
 runs write byte-identical PNGs. No network, reads nothing from disk.
@@ -8,19 +13,21 @@ and writable, else ./output next to this script, else the script dir,
 else a temp dir. Exits 0.
 
 Layout (1024x1024), all verified from live news on 5 Dec 2026:
-  header  - "THE WORLD IN ONE DAY" / SATURDAY 5 DECEMBER 2026
-  hero    - BITCOIN FLASH CRASH: BTC -17% to $41,541, $3.8B liquidated,
-            ~510,000 traders wiped out, Fear & Greed 9 (extreme fear)
-  mid L   - ABU DHABI TALKS: Ukraine/Russia/US "constructive", but
-            strikes on Kyiv go on; Germany rushes air defence
-  mid R   - NVIDIA: Jensen Huang grilled in the US Senate over chips
-            "smuggled to China"; shares slide
-  low L   - GAZA FLOODS: winter floods, 2,800 shelters under water,
-            UN pleads for aid
-  low R   - STRAIT OF HORMUZ: tankers hit mines; Houthi missile
-            intercepted over Riyadh
+  masthead - "THE WORLD IN ONE DAY" / SATURDAY, 5 DECEMBER 2026
+  banner  - BREAKING NEWS: BITCOIN CRASHES 17% IN A DAY, $41,541
+  hero    - BITCOIN IN FREEFALL: -17% in 24 hours, lowest since
+            Feb 2024, $3.8B liquidated, 510,000 traders wiped out,
+            Fear & Greed 9 (extreme fear)
+  grid 1  - ABU DHABI TALKS 'CONSTRUCTIVE', but strikes on Kyiv go
+            on; Germany rushes air defence
+  grid 2  - HUANG GRILLED IN THE SENATE over chips "smuggled to
+            China"; shares slide
+  grid 3  - GAZA FLOODS: 2,800 shelters under water, UN pleads
+            for aid
+  grid 4  - MINES IN THE STRAIT OF HORMUZ: tankers hit, Houthi
+            missile downed over Riyadh
   ticker  - Gambia votes / India: a third of seats for women /
-            Gonzalez returns to Caracas
+            Gonzalez returns to Caracas / Fear & Greed 9
 """
 import math
 import os
@@ -33,21 +40,26 @@ W, H = 1024, 1024
 SEED = 20261205
 
 # ---------------------------------------------------------------- colors
-INK = (12, 16, 26)          # page background, near-black navy
-PANEL = (18, 26, 44)        # panel background
-PANEL2 = (22, 32, 54)
-WHITE = (245, 246, 248)
-MUTE = (168, 178, 196)
-AMBER = (245, 176, 65)
-RED = (220, 52, 52)
-RED_DK = (140, 28, 28)
-GREEN = (46, 180, 110)
-BLUE = (64, 130, 220)
+# Newspaper palette: warm white paper, near-black ink, BBC red accents.
+PAPER = (250, 248, 243)     # page background, warm white
+INK = (18, 18, 20)          # headline ink
+GRAY = (88, 88, 94)         # deck text
+MUTE = (128, 128, 134)
+RULE = (198, 196, 190)      # hairline rules
+RED = (187, 25, 25)         # BBC red
+RED_LT = (220, 52, 52)
+AMBER = (176, 116, 0)       # dark amber, readable on white
+AMBER_LT = (245, 176, 65)
+GREEN = (30, 130, 70)
+GREEN_LT = (118, 197, 24)
+BLUE = (30, 80, 160)
 SKY = (120, 180, 235)
-GOLD = (212, 175, 55)
 ORANGE = (247, 147, 26)     # bitcoin orange
-TEAL = (64, 190, 190)
-SAND = (205, 178, 130)
+GOLD = (176, 140, 40)
+BLACK = (8, 8, 10)
+WHITE = (255, 255, 255)
+CHART_BG = (243, 245, 247)
+GRID = (220, 224, 228)
 
 # ---------------------------------------------------------------- 5x7 font
 # Each glyph: 7 rows of 5 bits. Uppercase + digits + punctuation only;
@@ -187,13 +199,6 @@ class Canvas:
             half = int(math.sqrt(max(0, r * r - yy * yy)))
             self.fill_rect(cx - half, cy + yy, half * 2 + 1, 1, c)
 
-    def ring(self, cx, cy, r, c, t=2):
-        for yy in range(-r, r + 1):
-            half = int(math.sqrt(max(0, r * r - yy * yy)))
-            inner = int(math.sqrt(max(0, (r - t) * (r - t) - yy * yy))) if abs(yy) < r - t else 0
-            self.fill_rect(cx - half, cy + yy, half - inner + 1, 1, c)
-            self.fill_rect(cx + inner - 1, cy + yy, half - inner + 1, 1, c)
-
     def triangle(self, x0, y0, x1, y1, x2, y2, c):
         """Filled triangle via scanline."""
         ys = sorted([(x0, y0), (x1, y1), (x2, y2)], key=lambda p: p[1])
@@ -277,221 +282,223 @@ def out_path():
             continue
     return os.path.join(tempfile.mkdtemp(), "entry.png")
 
-# ---------------------------------------------------------------- scenes
-def draw_header(cv):
-    cv.fill_rect(0, 0, W, 92, (10, 12, 22))
-    cv.hline(0, 92, W, RED, 4)
-    cv.text(24, 18, "THE WORLD IN ONE DAY", WHITE, 5)
-    cv.text(24, 52, "SATURDAY  5  DECEMBER  2026", AMBER, 3)
-    cv.text(W - 24, 20, "BITCOIN CRASHES", RED, 4, align="right")
-    cv.text(W - 24, 52, "THE DAY IN PICTURES", MUTE, 3, align="right")
+# ---------------------------------------------------------------- masthead
+def draw_masthead(cv):
+    """Centred nameplate with date line and classic double rule."""
+    cv.text(512, 14, "THE WORLD IN ONE DAY", INK, 6, align="center")
+    cv.text(24, 64, "WORLD EDITION", GRAY, 2)
+    cv.text(512, 64, "SATURDAY, 5 DECEMBER 2026", INK, 2, align="center")
+    cv.text(1000, 64, "NO. 340 - FREE", GRAY, 2, align="right")
+    cv.hline(0, 86, W, INK, 3)
+    cv.hline(0, 91, W, INK, 1)
 
 
-def draw_btc(cv):
-    """Hero panel: the 5 Dec bitcoin flash crash."""
-    x, y, w, h = 16, 100, 992, 372
-    cv.vgrad(x, y, w, h, (46, 10, 14), (16, 8, 12))
-    cv.panel(x, y, w, h, (0, 0, 0), border=None)
-    cv.vgrad(x, y, w, h, (46, 10, 14), (16, 8, 12))
-    cv.hline(x, y, w, RED, 3)
-    # falling bitcoin coins, top right
-    for cx, cy, r in ((880, 150, 34), (940, 205, 26), (830, 235, 20)):
-        cv.circle(cx, cy, r, ORANGE)
-        cv.ring(cx, cy, r - 4, (255, 255, 255), 2)
-        cv.text(cx - 2, cy - 12, "B", (255, 255, 255), 3, align="center")
-    # candlestick chart: long plunge left -> right, ending in a cliff
-    gx, gy, gw, gh = x + 28, y + 150, 560, 190
-    closes = [0.86, 0.88, 0.90, 0.82, 0.78, 0.72, 0.66, 0.60, 0.52,
-              0.44, 0.38, 0.30, 0.24, 0.18, 0.10]
+def draw_banner(cv):
+    """Full-bleed red BREAKING strip under the masthead."""
+    cv.fill_rect(0, 94, W, 34, RED)
+    cv.text(24, 102, "BREAKING NEWS", WHITE, 3)
+    cv.text(300, 102, "BITCOIN CRASHES 17% IN A DAY", WHITE, 3)
+    cv.text(1000, 102, "$41,541", WHITE, 3, align="right")
+
+
+# ---------------------------------------------------------------- hero
+def draw_hero(cv):
+    """Lead story: bitcoin flash crash, chart left, stat column right."""
+    x, y, w = 24, 136, 976
+    cv.text(x, y + 12, "MARKETS / CRYPTOCURRENCY", RED, 2)
+    cv.text(x, y + 34, "BITCOIN IN FREEFALL", INK, 6)
+    deck = wrap("THE WORLD'S BIGGEST CRYPTOCURRENCY LOST 17% IN 24 HOURS, "
+                "ITS LOWEST SINCE FEBRUARY 2024, AS $3.8BN OF LEVERAGED "
+                "BETS WERE WIPED OUT.", 2, w)
+    dy = y + 88
+    for ln in deck[:3]:
+        cv.text(x, dy, ln, GRAY, 2)
+        dy += 17
+    # candlestick chart, light panel with gridlines
+    cx, cy, cw, ch = x, y + 150, 616, 166
+    cv.fill_rect(cx, cy, cw, ch, CHART_BG)
+    for gy in (cy + 40, cy + 83, cy + 126):
+        cv.hline(cx, gy, cw, GRID, 1)
+    closes = [0.90, 0.88, 0.90, 0.84, 0.80, 0.74, 0.68, 0.62, 0.54,
+              0.47, 0.40, 0.33, 0.26, 0.19, 0.11]
     n = len(closes)
-    step = gw // n
+    step = cw // n
     for i in range(n):
-        cx0 = gx + i * step + 6
-        top = gy + int((1.0 - closes[i]) * gh)
-        bot = gy + gh
-        if i > 0:
-            prev = gy + int((1.0 - closes[i - 1]) * gh)
-            col = RED if closes[i] < closes[i - 1] else GREEN
-            cv.fill_rect(cx0, min(top, prev), step - 12,
-                         max(6, abs(top - prev)), col)
-        else:
-            cv.fill_rect(cx0, top, step - 12, max(6, bot - top), RED)
-        cv.vline(cx0 + (step - 12) // 2, top - 8, 8, MUTE)
-    cv.hline(gx, gy + gh, gw, MUTE, 2)
-    # headline block, left
-    cv.text(x + 28, y + 18, "BITCOIN FLASH CRASH", WHITE, 6)
-    cv.text(x + 28, y + 62, "-17% IN 24 HOURS", RED, 5)
-    cv.text(x + 28, y + 104, "LOWEST SINCE FEB 2024", AMBER, 3)
-    # stat strip under the chart
-    sy = y + 330
-    cv.hline(x + 24, sy, w - 48, (70, 30, 30), 1)
-    cv.text(x + 28, sy + 12, "$3.8B LIQUIDATED", WHITE, 3)
-    cv.text(x + 330, sy + 12, "510,000 TRADERS WIPED OUT", WHITE, 2)
-    cv.text(x + w - 28, sy + 12, "FEAR & GREED: 9", RED, 3, align="right")
+        o = closes[i - 1] if i else 0.92
+        c = closes[i]
+        bx0 = cx + i * step + 5
+        bw = step - 12
+        top = cy + int((1.0 - max(o, c)) * ch)
+        bot = cy + int((1.0 - min(o, c)) * ch)
+        col = RED if c < o else GREEN
+        cv.fill_rect(bx0, top, bw, max(4, bot - top), col)
+        wx = bx0 + bw // 2
+        cv.vline(wx, top - 6, max(6, bot - top) + 12, MUTE, 1)
+    cv.hline(cx, cy + ch - 1, cw, (180, 184, 188), 1)
+    cv.text(x, cy + ch + 6, "BITCOIN, 24 HOURS TO FRIDAY'S CLOSE", GRAY, 2)
+    cv.text(x, cy + ch + 24, "FROM $59,642 TO $41,541", GRAY, 2)
+    # stat column, right of the chart
+    sx = 664
+    cv.text(sx, 288, "$41,541", RED, 5)
+    cv.text(sx, 328, "FRIDAY'S CLOSE", GRAY, 2)
+    cv.hline(sx, 352, 336, RULE, 1)
+    cv.text(sx, 360, "$3.8B", INK, 4)
+    cv.text(sx + 172, 360, "510,000", INK, 4)
+    cv.text(sx, 392, "LIQUIDATED", GRAY, 2)
+    cv.text(sx + 172, 392, "TRADERS", GRAY, 2)
+    cv.text(sx, 408, "IN 24 HOURS", GRAY, 2)
+    cv.text(sx + 172, 408, "WIPED OUT", GRAY, 2)
+    cv.hline(sx, 432, 336, RULE, 1)
+    cv.text(sx, 440, "FEAR & GREED: 9", RED, 2)
+    bx, by, bw2 = sx, 458, 336
+    cv.fill_rect(bx, by, bw2 // 4, 12, RED_LT)
+    cv.fill_rect(bx + bw2 // 4, by, bw2 // 4, 12, AMBER_LT)
+    cv.fill_rect(bx + bw2 // 2, by, bw2 // 4, 12, (150, 200, 120))
+    cv.fill_rect(bx + 3 * bw2 // 4, by, bw2 // 4, 12, GREEN)
+    mx = bx + int(bw2 * 0.09)
+    cv.vline(mx, by - 3, 18, INK, 3)
+    cv.text(sx, 474, "EXTREME FEAR", GRAY, 2)
 
 
-def flag_ua(cv, x, y, w=54, h=36):
-    cv.fill_rect(x, y, w, h // 2, (0, 91, 187))
-    cv.fill_rect(x, y + h // 2, w, h - h // 2, (255, 213, 0))
-
-
-def flag_ru(cv, x, y, w=54, h=36):
-    cv.fill_rect(x, y, w, h // 3, WHITE)
-    cv.fill_rect(x, y + h // 3, w, h // 3, (0, 57, 166))
-    cv.fill_rect(x, y + 2 * h // 3, w, h - 2 * h // 3, (213, 0, 0))
-
-
-def flag_us(cv, x, y, w=54, h=36):
-    for i in range(7):
-        cv.fill_rect(x, y + i * (h // 7), w, h // 7,
-                     RED if i % 2 == 0 else WHITE)
-    cv.fill_rect(x, y, w // 2, 4 * (h // 7), (20, 40, 110))
-    for r in range(3):
-        for c in range(3):
-            cv.circle(x + 6 + c * 8, y + 5 + r * 6, 1, WHITE)
-
-
-def draw_ukraine(cv):
-    """Mid-left: Abu Dhabi talks."""
-    x, y, w, h = 16, 480, 488, 222
-    cv.panel(x, y, w, h, PANEL, border=(60, 80, 120))
-    cv.hline(x, y, w, SKY, 3)
-    # Abu Dhabi skyline silhouette, gold on dusk blue
-    cv.vgrad(x + 2, y + 96, w - 4, 66, (52, 68, 110), (24, 30, 56))
-    heights = [46, 30, 58, 38, 64, 28, 50, 36, 60, 32, 44, 26]
-    bx = x + 14
+# ---------------------------------------------------------------- scenes
+def scene_skyline(cv, x, y, w, h):
+    """Abu Dhabi skyline, dark slate towers on a pale morning sky."""
+    cv.vgrad(x, y, w, h, (224, 231, 239), (203, 213, 226))
+    cv.circle(x + w - 42, y + 18, 10, (240, 200, 90))
+    heights = [44, 30, 56, 36, 62, 28, 48, 34, 58, 30, 42, 26]
+    bx = x + 8
+    bw = (w - 16) // len(heights) - 3
     for i, hh in enumerate(heights):
-        bw = 34
-        cv.fill_rect(bx, y + 162 - hh, bw, hh, GOLD if i % 3 else SAND)
-        for wy in range(y + 168 - hh, y + 158, 12):
-            cv.fill_rect(bx + 6, wy, 5, 6, (30, 34, 60))
-        bx += bw + 4
-    cv.text(x + 16, y + 14, "ABU DHABI TALKS", WHITE, 4)
-    cv.text(x + 16, y + 44, "'CONSTRUCTIVE'", AMBER, 4)
-    # three flags
-    flag_ua(cv, x + 16, y + 84, 48, 32)
-    flag_us(cv, x + 74, y + 84, 48, 32)
-    flag_ru(cv, x + 132, y + 84, 48, 32)
-    cv.text(x + 196, y + 84, "US - RUSSIA", WHITE, 2)
-    cv.text(x + 196, y + 100, "- UKRAINE", WHITE, 2)
-    cv.text(x + 16, y + 172, "BUT STRIKES ON KYIV GO ON", RED, 3)
-    cv.text(x + 16, y + 196, "GERMANY RUSHES AIR DEFENCE", MUTE, 2)
+        col = (70, 82, 104) if i % 3 else (96, 108, 130)
+        cv.fill_rect(bx, y + h - hh, bw, hh, col)
+        for wy in range(y + h - hh + 6, y + h - 4, 10):
+            cv.fill_rect(bx + 4, wy, 4, 5, (250, 220, 120))
+        bx += bw + 3
+    cv.fill_rect(x, y + h - 3, w, 3, (60, 70, 90))
 
 
-def draw_nvidia(cv):
-    """Mid-right: Jensen Huang grilled in the Senate."""
-    x, y, w, h = 520, 480, 488, 222
-    cv.panel(x, y, w, h, PANEL, border=(60, 80, 120))
-    cv.hline(x, y, w, GREEN, 3)
-    # capitol dome silhouette, right side
-    dx, dy = x + w - 150, y + 118
-    cv.fill_rect(dx + 18, dy + 30, 114, 46, (210, 214, 220))
-    cv.circle(dx + 75, dy + 32, 34, (225, 228, 232))
-    cv.fill_rect(dx + 72, dy - 8, 6, 12, (225, 228, 232))
-    cv.fill_rect(dx, dy + 76, 150, 8, (190, 194, 200))
+def scene_capitol(cv, x, y, w, h):
+    """NVDA chip left, US Capitol dome right, on a pale sky."""
+    cv.vgrad(x, y, w, h, (226, 232, 238), (206, 214, 224))
+    ch = 56
+    cv.fill_rect(x + 14, y + 14, ch, ch, GREEN_LT)
+    cv.fill_rect(x + 24, y + 24, ch - 20, ch - 20, (20, 40, 16))
+    for i in range(3):
+        cv.hline(x + 6, y + 24 + i * 16, 8, GREEN_LT, 2)
+        cv.hline(x + 14 + ch, y + 24 + i * 16, 8, GREEN_LT, 2)
+    dx = x + w - 158
+    dy = y + h - 48
+    cv.fill_rect(dx + 14, dy + 22, 122, 24, (150, 156, 166))
+    cv.circle(dx + 75, dy + 24, 26, (165, 170, 180))
+    cv.fill_rect(dx + 72, dy - 2, 6, 10, (165, 170, 180))
     for i in range(5):
-        cv.fill_rect(dx + 26 + i * 22, dy + 44, 8, 22, (120, 124, 132))
-    # green chip, left
-    cv.fill_rect(x + 20, y + 92, 84, 84, (118, 197, 24))
-    cv.fill_rect(x + 32, y + 104, 60, 60, (20, 40, 16))
-    cv.text(x + 38, y + 122, "NVDA", WHITE, 3)
-    for i in range(4):
-        cv.hline(x + 8, y + 100 + i * 18, 12, (118, 197, 24), 3)
-        cv.hline(x + 104, y + 100 + i * 18, 12, (118, 197, 24), 3)
-    cv.text(x + 16, y + 14, "HUANG GRILLED", WHITE, 4)
-    cv.text(x + 16, y + 44, "IN THE SENATE", WHITE, 4)
-    cv.text(x + 120, y + 100, "CHIPS 'SMUGGLED", AMBER, 3)
-    cv.text(x + 120, y + 124, "TO CHINA'", AMBER, 3)
-    cv.text(x + 120, y + 152, "SHARES SLIDE", RED, 3)
-    cv.text(x + 16, y + 188, "THE TOUGHEST HEARING YET", MUTE, 2)
+        cv.fill_rect(dx + 22 + i * 22, dy + 32, 8, 12, (110, 116, 128))
+    cv.fill_rect(dx, dy + 46, 150, 3, (120, 126, 138))
 
 
-def draw_gaza(cv):
-    """Low-left: Gaza winter floods."""
-    x, y, w, h = 16, 710, 488, 222
-    cv.panel(x, y, w, h, PANEL, border=(60, 80, 120))
-    cv.hline(x, y, w, BLUE, 3)
-    # storm sky + rain
-    cv.vgrad(x + 2, y + 62, w - 4, 70, (40, 52, 74), (24, 32, 52))
-    for i in range(26):
-        rx = x + 20 + (i * 37) % (w - 40)
-        ry = y + 70 + (i * 23) % 52
-        cv.line(rx, ry, rx - 4, ry + 10, (110, 140, 180), 1)
-    # tents half-submerged
-    for tx, tw, th in ((x + 30, 120, 46), (x + 180, 140, 56), (x + 340, 110, 42)):
-        cv.triangle(tx, y + 176, tx + tw // 2, y + 176 - th, tx + tw,
-                    y + 176, (150, 158, 170))
-        cv.fill_rect(tx + tw // 2 - 2, y + 176 - th, 4, th, (90, 96, 110))
-    # flood water, wavy
-    for wy in range(176, 220):
-        t = wy / 220.0
-        c = (30 + int(40 * t), 70 + int(50 * t), 120 + int(60 * t))
-        cv.fill_rect(x + 2, y + wy, w - 4, 1, c)
-    for i in range(8):
-        wx = x + 30 + i * 58
-        cv.line(wx, y + 192, wx + 22, y + 192, SKY, 2)
-        cv.line(wx + 8, y + 206, wx + 30, y + 206, SKY, 2)
-    cv.text(x + 16, y + 14, "GAZA FLOODS", WHITE, 4)
-    cv.text(x + 16, y + 44, "2,800 SHELTERS", AMBER, 3)
-    cv.text(x + 16, y + 66, "UNDER WATER", AMBER, 3)
-    cv.text(x + 330, y + 18, "UN PLEADS", WHITE, 2)
-    cv.text(x + 330, y + 38, "FOR AID", WHITE, 2)
+def scene_gaza(cv, x, y, w, h):
+    """Winter rain over half-submerged tents, flood water below."""
+    cv.vgrad(x, y, w, h, (186, 196, 209), (164, 178, 196))
+    for i in range(20):
+        rx = x + 12 + (i * 41) % (w - 24)
+        ry = y + 6 + (i * 17) % 34
+        cv.line(rx, ry, rx - 3, ry + 8, (110, 132, 162), 1)
+    for tx, tw, th in ((x + 24, 110, 34), (x + 170, 130, 42),
+                       (x + 320, 100, 30)):
+        cv.triangle(tx, y + 58, tx + tw // 2, y + 58 - th, tx + tw,
+                    y + 58, (128, 138, 152))
+        cv.fill_rect(tx + tw // 2 - 2, y + 58 - th, 4, th, (88, 96, 112))
+    for wy in range(58, h):
+        t = wy / float(h)
+        c = (64 + int(30 * t), 112 + int(30 * t), 176 + int(20 * t))
+        cv.fill_rect(x, y + wy, w, 1, c)
+    for i in range(6):
+        wx = x + 20 + i * 72
+        cv.line(wx, y + 66, wx + 24, y + 66, (190, 210, 235), 2)
+        cv.line(wx + 10, y + 76, wx + 34, y + 76, (190, 210, 235), 2)
 
 
-def draw_gulf(cv):
-    """Low-right: Hormuz mines + Houthi missile."""
-    x, y, w, h = 520, 710, 488, 222
-    cv.panel(x, y, w, h, PANEL, border=(60, 80, 120))
-    cv.hline(x, y, w, ORANGE, 3)
-    # dusk sea + sky
-    cv.vgrad(x + 2, y + 60, w - 4, 92, (70, 44, 30), (24, 20, 34))
-    # tanker silhouette
-    tx, ty = x + 40, y + 150
-    cv.fill_rect(tx, ty, 220, 26, (16, 18, 26))
-    cv.fill_rect(tx + 150, ty - 26, 46, 26, (16, 18, 26))
-    cv.fill_rect(tx + 30, ty - 12, 60, 12, (16, 18, 26))
-    cv.vline(tx + 170, ty - 44, 20, (16, 18, 26), 4)
-    # explosion flash above the tanker
-    ex, ey = tx + 260, ty - 10
+def scene_hormuz(cv, x, y, w, h):
+    """Tanker silhouette at dusk, mine blast, gulf sea below."""
+    cv.vgrad(x, y, w, h, (238, 206, 164), (224, 182, 140))
+    tx, ty = x + 30, y + 44
+    cv.fill_rect(tx, ty, 200, 18, (30, 34, 44))
+    cv.fill_rect(tx + 140, ty - 18, 40, 18, (30, 34, 44))
+    cv.fill_rect(tx + 24, ty - 8, 52, 8, (30, 34, 44))
+    cv.vline(tx + 158, ty - 30, 14, (30, 34, 44), 3)
+    ex, ey = tx + 230, ty - 6
     for ang in range(0, 360, 30):
-        r = 26 if ang % 60 == 0 else 16
+        r = 18 if ang % 60 == 0 else 11
         cv.line(ex, ey, ex + int(r * math.cos(math.radians(ang))),
-                ey + int(r * math.sin(math.radians(ang))), AMBER, 3)
-    cv.circle(ex, ey, 12, AMBER)
-    cv.circle(ex, ey, 6, WHITE)
-    # sea
-    for wy in range(176, 220):
-        t = wy / 220.0
-        c = (16 + int(20 * t), 26 + int(30 * t), 44 + int(40 * t))
-        cv.fill_rect(x + 2, y + wy, w - 4, 1, c)
-    cv.text(x + 16, y + 14, "MINES IN THE STRAIT", WHITE, 4)
-    cv.text(x + 16, y + 44, "OF HORMUZ", WHITE, 4)
-    cv.text(x + 16, y + 76, "TANKERS HIT", RED, 3)
-    cv.text(x + 250, y + 76, "MISSILE DOWNED", AMBER, 2)
-    cv.text(x + 250, y + 96, "OVER RIYADH", AMBER, 2)
-    cv.text(x + 16, y + 196, "GULF TENSIONS SPIKE", MUTE, 2)
+                ey + int(r * math.sin(math.radians(ang))), (200, 120, 20), 2)
+    cv.circle(ex, ey, 8, AMBER_LT)
+    cv.circle(ex, ey, 4, WHITE)
+    for wy in range(62, h):
+        t = wy / float(h)
+        c = (52 + int(20 * t), 84 + int(24 * t), 128 + int(30 * t))
+        cv.fill_rect(x, y + wy, w, 1, c)
+    for i in range(5):
+        wx = x + 24 + i * 88
+        cv.line(wx, y + 70, wx + 26, y + 70, (170, 195, 225), 2)
+
+
+# ---------------------------------------------------------------- stories
+def draw_story(cv, x, y, accent, kicker, headline, deck, scene, caption):
+    """One grid story: photo strip with caption, kicker, headline, deck."""
+    w, h = 480, 204
+    cv.panel(x, y, w, h, PAPER, border=RULE)
+    cv.hline(x, y, w, accent, 3)
+    scene(cv, x + 1, y + 4, w - 2, 84)
+    cv.fill_rect(x + 1, y + 70, w - 2, 18, (18, 18, 20))
+    cv.text(x + 10, y + 73, caption, WHITE, 2)
+    cv.text(x + 12, y + 96, kicker, RED, 2)
+    hl = wrap(headline, 3, w - 24)
+    hy = y + 116
+    for ln in hl[:2]:
+        cv.text(x + 12, hy, ln, INK, 3)
+        hy += 23
+    dl = wrap(deck, 2, w - 24)
+    dy = y + 166
+    for ln in dl[:2]:
+        cv.text(x + 12, dy, ln, GRAY, 2)
+        dy += 16
 
 
 def draw_ticker(cv):
-    y = 940
-    cv.fill_rect(0, y, W, H - y, (8, 8, 10))
-    cv.hline(0, y, W, AMBER, 3)
-    cv.text(20, y + 22, "GAMBIA VOTES TODAY", WHITE, 3)
-    cv.text(20, y + 52, "INDIA: A THIRD OF SEATS FOR WOMEN", AMBER, 2)
-    cv.text(560, y + 22, "GONZALEZ RETURNS", WHITE, 3)
-    cv.text(560, y + 52, "TO CARACAS AFTER 2 YEARS", MUTE, 2)
-    cv.text(W - 20, y + 22, "BTC -17%", RED, 3, align="right")
-    cv.text(W - 20, y + 52, "FEAR 9", RED, 2, align="right")
+    """Black foot ticker with the day's other headlines."""
+    y = 924
+    cv.fill_rect(0, y, W, H - y, BLACK)
+    cv.hline(0, y, W, RED, 3)
+    cv.text(24, y + 20, "GAMBIA VOTES TODAY", WHITE, 3)
+    cv.text(1000, y + 20, "GONZALEZ RETURNS TO CARACAS", WHITE, 3,
+            align="right")
+    cv.text(24, y + 56, "INDIA: A THIRD OF SEATS FOR WOMEN", AMBER_LT, 2)
+    cv.text(1000, y + 56, "FEAR & GREED: 9 - EXTREME FEAR", RED_LT, 2,
+            align="right")
 
 
 def build():
-    cv = Canvas(W, H, INK)
-    draw_header(cv)
-    draw_btc(cv)
-    draw_ukraine(cv)
-    draw_nvidia(cv)
-    draw_gaza(cv)
-    draw_gulf(cv)
+    cv = Canvas(W, H, PAPER)
+    draw_masthead(cv)
+    draw_banner(cv)
+    draw_hero(cv)
+    draw_story(cv, 24, 500, BLUE, "UKRAINE WAR",
+               "ABU DHABI TALKS 'CONSTRUCTIVE'",
+               "BUT STRIKES ON KYIV GO ON AS GERMANY RUSHES AIR DEFENCE.",
+               scene_skyline, "THE ABU DHABI SKYLINE")
+    draw_story(cv, 520, 500, GREEN, "TECH / CHIPS",
+               "HUANG GRILLED IN THE SENATE",
+               "CHIPS 'SMUGGLED TO CHINA', SENATORS HEAR. SHARES SLIDE.",
+               scene_capitol, "THE US CAPITOL, WASHINGTON")
+    draw_story(cv, 24, 712, BLUE, "MIDDLE EAST",
+               "GAZA FLOODS",
+               "2,800 SHELTERS UNDER WATER AS WINTER RAINS HIT. "
+               "UN PLEADS FOR AID.",
+               scene_gaza, "TENTS FLOODED IN GAZA")
+    draw_story(cv, 520, 712, ORANGE, "ENERGY / GULF",
+               "MINES IN THE STRAIT OF HORMUZ",
+               "TANKERS HIT BY MINES. HOUTHI MISSILE DOWNED OVER RIYADH.",
+               scene_hormuz, "THE STRAIT OF HORMUZ")
     draw_ticker(cv)
     return cv
 
